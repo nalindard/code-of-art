@@ -41,15 +41,34 @@ type Wallpaper = {
  * Min -> 1, Max -> 7
  * @returns An array of wallpapers
  */
-const getWallpapers = async (country: Country, numberOfImages: number): Promise<Wallpaper[]> => {
-    try {
-        const response = await fetch(`https://peapix.com/bing/feed?country=${country}&n=${numberOfImages}`);
-        const data = await response.json() as Wallpaper[];
-        return data
-    } catch (error) {
-        consola.error(error);
-        throw error;
+const getWallpapers = async (country: Country, numberOfImages: number, maxRetries: number = 3): Promise<Wallpaper[]> => {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+            const response = await fetch(`https://peapix.com/bing/feed?country=${country}&n=${numberOfImages}`);
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+
+            const contentType = response.headers.get('content-type') || '';
+            if (!contentType.includes('application/json')) {
+                const body = await response.text();
+                throw new Error(`Expected JSON but got ${contentType}. Body starts with: ${body.substring(0, 200)}`);
+            }
+
+            const data = await response.json() as Wallpaper[];
+            return data;
+        } catch (error) {
+            consola.error(`Attempt ${attempt}/${maxRetries} failed:`, error);
+            if (attempt === maxRetries) {
+                throw error;
+            }
+            const delay = Math.pow(2, attempt) * 1000; // Exponential backoff: 2s, 4s, 8s
+            consola.info(`Retrying in ${delay / 1000}s...`);
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
     }
+    throw new Error('Unreachable');
 }
 
 /**
