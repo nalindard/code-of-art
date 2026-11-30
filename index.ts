@@ -23,28 +23,28 @@ type Country = typeof CONTRIES[keyof typeof CONTRIES];
 type Wallpaper = {
     title: string,
     copyright: string,
-    fullUrl: string,
-    thumbUrl: string,
     imageUrl: string,
-    pageUrl: string,
     date: string //`${number}-${number}-${number}`//"2025-09-22"
+}
+
+type BingImage = {
+    enddate: string, // "20251022"
+    copyright: string, // "<title> (© <credit>)"
+    urlbase: string
 }
 
 /**
  * 
- * @description Fetches the wallpapers from the Bing API
+ * @description Fetches the Japan (ja-JP) wallpapers from the Bing API
  * 
- * @param country Specifies the Bing region for image results. 
- * Specifies the Bing region for image results.
- * Accepted values: au br ca cn de fr in it jp es gb us
  * @param numberOfImages The number of images to return. 
- * Min -> 1, Max -> 7
+ * Min -> 1, Max -> 8
  * @returns An array of wallpapers
  */
-const getWallpapers = async (country: Country, numberOfImages: number, maxRetries: number = 3): Promise<Wallpaper[]> => {
+const getWallpapers = async (numberOfImages: number, maxRetries: number = 3): Promise<Wallpaper[]> => {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
-            const response = await fetch(`https://peapix.com/bing/feed?country=${country}&n=${numberOfImages}`);
+            const response = await fetch(`https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=${numberOfImages}&mkt=ja-JP`);
 
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -56,8 +56,19 @@ const getWallpapers = async (country: Country, numberOfImages: number, maxRetrie
                 throw new Error(`Expected JSON but got ${contentType}. Body starts with: ${body.substring(0, 200)}`);
             }
 
-            const data = await response.json() as Wallpaper[];
-            return data;
+            const data = await response.json() as { images: BingImage[] };
+            return data.images.map((img) => {
+                let split = img.copyright.lastIndexOf(' (©');
+                if (split < 0) split = img.copyright.lastIndexOf(' (');
+                if (split < 0) throw new Error(`Unexpected copyright format: ${img.copyright}`);
+                const d = img.enddate;
+                return {
+                    title: img.copyright.slice(0, split),
+                    copyright: img.copyright.slice(split + 2, -1),
+                    imageUrl: `https://www.bing.com${img.urlbase}_UHD.jpg`,
+                    date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`,
+                };
+            });
         } catch (error) {
             consola.error(`Attempt ${attempt}/${maxRetries} failed:`, error);
             if (attempt === maxRetries) {
@@ -81,6 +92,9 @@ const getWallpapers = async (country: Country, numberOfImages: number, maxRetrie
 const getImageData = async (imageUrl: string): Promise<Buffer> => {
     try {
         const response = await fetch(imageUrl);
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status} fetching ${imageUrl}`);
+        }
         const data = await response.arrayBuffer();
         return Buffer.from(data);
     } catch (error) {
@@ -280,7 +294,7 @@ const processImage = async (img: Image, date: string, title: string, copyright: 
 
 const main = async (): Promise<void> => {
     consola.success('Start')
-    const data = await getWallpapers('jp', 7)
+    const data = await getWallpapers(7)
     const firstWallpaper = data[0];
     if (!firstWallpaper) {
         consola.error("No wallpapers found");
